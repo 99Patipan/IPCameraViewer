@@ -1,0 +1,28 @@
+# IP Camera Viewer
+
+Android starter project for discovering RTSP endpoints on the same Wi-Fi network.
+
+## Current scope (0.2.0)
+- Scans the Wi-Fi subnet for endpoints that answer RTSP OPTIONS (ports 554, 8554, 10554, 7070)
+- Live view from an RTSP URL with optional username/password (Media3, RTP over TCP)
+- Credentials are not saved to storage by the app
+
+## Limitations
+- No ONVIF discovery or recording yet; the camera's RTSP path must be typed in
+- A password containing "@" may not work
+- Video/audio codec support depends on the phone and Media3
+
+## Build on GitHub
+1. Create a GitHub repository.
+2. Upload/push all files from this folder to the repository.
+3. Open the **Actions** tab.
+4. Select **Android APK Build** and press **Run workflow** (or push to main/master).
+5. Open the completed run and download the `IPCameraViewer-debug-apk` artifact.
+6. Extract the artifact ZIP to get `app-debug.apk`.
+
+## Build settings
+- JDK 17
+- Gradle 8.9
+- Android Gradle Plugin 8.7.3
+- compileSdk 35
+- minSdk 26
