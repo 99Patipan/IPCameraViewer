@@ -41,6 +41,7 @@ class PlayerActivity : AppCompatActivity() {
     private var autoRecording = false
     private var lastMotion = 0L
     private var clipStart = 0L
+    private var reconnect: (() -> Unit)? = null
 
     private val watch = object : Runnable {
         override fun run() {
@@ -156,12 +157,19 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun finishRecording() {
+    private fun finishRecording(reload: Boolean = true) {
         val dir = recordDir ?: return
         recordDir = null
         autoRecording = false
         recordButton.text = "● อัดวิดีโอ"
         player?.record(null)
+        // A second recording on the same connection produced no file, so reconnect each time.
+        if (reload) {
+            recordButton.isEnabled = false
+            detector.reset()
+            val current = player
+            ticker.postDelayed({ if (current != null && player === current) reconnect?.invoke() }, 500)
+        }
         // Give libVLC a moment to close the file before copying it.
         val app = applicationContext
         Handler(Looper.getMainLooper()).postDelayed({ saveClips(app, dir) }, 1500)
@@ -223,7 +231,7 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> video.post {
                     if (player !== current) return@post
-                    finishRecording()
+                    finishRecording(false)
                     recordButton.isEnabled = false
                     if (index < urls.lastIndex) {
                         index++
@@ -237,6 +245,10 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }
+        reconnect = {
+            current.stop()
+            open()
+        }
         open()
         if (motionOn) ticker.post(watch)
     }
@@ -244,7 +256,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onStop() {
         ticker.removeCallbacks(watch)
         detector.reset()
-        finishRecording()
+        finishRecording(false)
         recordButton.isEnabled = false
         player?.let {
             it.setEventListener(null)

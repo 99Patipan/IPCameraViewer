@@ -2,7 +2,7 @@
 
 Android starter project for discovering RTSP endpoints on the same Wi-Fi network.
 
-## Current scope (0.7.0)
+## Current scope (0.7.1)
 - Scans the Wi-Fi subnet for endpoints that answer RTSP OPTIONS (ports 554, 8554, 10554, 7070)
 - Live view from an RTSP URL with optional username/password (libVLC, RTP over TCP)
 - Credentials are not saved to storage by the app
