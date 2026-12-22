@@ -4,8 +4,12 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -17,6 +21,7 @@ import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
 import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
 
 class PlayerActivity : AppCompatActivity() {
     private lateinit var video: VLCVideoLayout
@@ -24,6 +29,8 @@ class PlayerActivity : AppCompatActivity() {
     private var vlc: LibVLC? = null
     private var player: MediaPlayer? = null
     private var fill = true
+    private lateinit var recordButton: Button
+    private var recordDir: File? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +53,13 @@ class PlayerActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT).show()
             }
         }
+        recordButton = Button(this).apply {
+            text = "● อัดวิดีโอ"
+            isEnabled = false
+            setOnClickListener { if (recordDir == null) startRecording() else finishRecording() }
+        }
+        page.addView(recordButton, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
+            .apply { setMargins(dp(24), dp(24), dp(24), dp(24)) })
         setContentView(page)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (Build.VERSION.SDK_INT >= 28) {
@@ -69,6 +83,27 @@ class PlayerActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()
+    }
+
+    private fun startRecording() {
+        val current = player ?: return
+        val dir = File(getExternalFilesDir(null) ?: filesDir, "rec/${System.currentTimeMillis()}")
+        if (dir.mkdirs() && current.record(dir.absolutePath)) {
+            recordDir = dir
+            recordButton.text = "■ หยุดอัด"
+        } else {
+            Toast.makeText(this, "เริ่มอัดไม่ได้", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun finishRecording() {
+        val dir = recordDir ?: return
+        recordDir = null
+        recordButton.text = "● อัดวิดีโอ"
+        player?.record(null)
+        // Give libVLC a moment to close the file before copying it.
+        val app = applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ saveClips(app, dir) }, 1500)
     }
 
     private fun applyScale() {
@@ -119,6 +154,7 @@ class PlayerActivity : AppCompatActivity() {
                 MediaPlayer.Event.Vout ->
                     if (event.voutCount > 0) {
                         info.visibility = View.GONE
+                        recordButton.isEnabled = true
                         applyScale()
                         // Prefill the address that worked next time (no password in it).
                         getSharedPreferences("MainActivity", MODE_PRIVATE).edit()
@@ -126,6 +162,8 @@ class PlayerActivity : AppCompatActivity() {
                     }
                 MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> video.post {
                     if (player !== current) return@post
+                    finishRecording()
+                    recordButton.isEnabled = false
                     if (index < urls.lastIndex) {
                         index++
                         current.stop()
@@ -142,6 +180,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        finishRecording()
+        recordButton.isEnabled = false
         player?.let {
             it.setEventListener(null)
             it.stop()

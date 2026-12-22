@@ -2,13 +2,14 @@
 
 Android starter project for discovering RTSP endpoints on the same Wi-Fi network.
 
-## Current scope (0.5.0)
+## Current scope (0.6.0)
 - Scans the Wi-Fi subnet for endpoints that answer RTSP OPTIONS (ports 554, 8554, 10554, 7070)
 - Live view from an RTSP URL with optional username/password (libVLC, RTP over TCP)
 - Credentials are not saved to storage by the app
 
 ## Limitations
-- ONVIF login by IP:port fetches the RTSP URL (no ONVIF auto-discovery, no recording yet)
+- ONVIF login by IP:port fetches the RTSP URL (no ONVIF auto-discovery)
+- Video recording from the live view (saved to Movies/IPCameraViewer on Android 10+)
 - Video/audio codec support depends on the phone and libVLC
 
 ## Build on GitHub
