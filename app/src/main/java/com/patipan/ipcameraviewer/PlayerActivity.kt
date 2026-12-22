@@ -6,6 +6,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.TextureView
+import android.view.ViewGroup
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -31,6 +34,50 @@ class PlayerActivity : AppCompatActivity() {
     private var fill = true
     private lateinit var recordButton: Button
     private var recordDir: File? = null
+    private lateinit var motionButton: Button
+    private val detector = MotionDetector()
+    private val ticker = Handler(Looper.getMainLooper())
+    private var motionOn = false
+    private var autoRecording = false
+    private var lastMotion = 0L
+    private var clipStart = 0L
+
+    private val watch = object : Runnable {
+        override fun run() {
+            checkMotion()
+            ticker.postDelayed(this, 500)
+        }
+    }
+
+    private fun findTexture(view: View): TextureView? {
+        if (view is TextureView) return view
+        if (view !is ViewGroup) return null
+        for (i in 0 until view.childCount) findTexture(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun checkMotion() {
+        val now = SystemClock.elapsedRealtime()
+        // recordButton is enabled only while the picture is playing.
+        val frame = if (recordButton.isEnabled) findTexture(video)?.getBitmap(96, 54) else null
+        if (frame == null) detector.reset()
+        else {
+            if (detector.moved(frame)) {
+                lastMotion = now
+                val space = (getExternalFilesDir(null) ?: filesDir).usableSpace
+                if (recordDir == null && space > 500_000_000L) {
+                    startRecording()
+                    autoRecording = recordDir != null
+                    clipStart = now
+                }
+            }
+            frame.recycle()
+        }
+        // Stop after 10 quiet seconds, and split long activity into 60-second clips.
+        if (autoRecording && (now - lastMotion > 10_000 || now - clipStart > 60_000)) {
+            finishRecording()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +105,19 @@ class PlayerActivity : AppCompatActivity() {
             isEnabled = false
             setOnClickListener { if (recordDir == null) startRecording() else finishRecording() }
         }
+        motionButton = Button(this).apply {
+            text = "ตรวจจับ: ปิด"
+            setOnClickListener {
+                motionOn = !motionOn
+                text = if (motionOn) "ตรวจจับ: เปิด" else "ตรวจจับ: ปิด"
+                ticker.removeCallbacks(watch)
+                detector.reset()
+                if (motionOn) ticker.post(watch)
+                else if (autoRecording) finishRecording()
+            }
+        }
+        page.addView(motionButton, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START)
+            .apply { setMargins(dp(24), dp(24), dp(24), dp(24)) })
         page.addView(recordButton, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END)
             .apply { setMargins(dp(24), dp(24), dp(24), dp(24)) })
         setContentView(page)
@@ -99,6 +159,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun finishRecording() {
         val dir = recordDir ?: return
         recordDir = null
+        autoRecording = false
         recordButton.text = "● อัดวิดีโอ"
         player?.record(null)
         // Give libVLC a moment to close the file before copying it.
@@ -132,7 +193,7 @@ class PlayerActivity : AppCompatActivity() {
         val current = MediaPlayer(engine)
         vlc = engine
         player = current
-        current.attachViews(video, null, false, false)
+        current.attachViews(video, null, false, true)
         applyScale()
 
         var index = 0
@@ -177,9 +238,12 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         open()
+        if (motionOn) ticker.post(watch)
     }
 
     override fun onStop() {
+        ticker.removeCallbacks(watch)
+        detector.reset()
         finishRecording()
         recordButton.isEnabled = false
         player?.let {
