@@ -15,10 +15,16 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
     private val model: ScanViewModel by viewModels()
+
+    private fun toast(message: String) =
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,22 +52,46 @@ class MainActivity : AppCompatActivity() {
 
         label("IP Camera Viewer", 26f)
         val uriType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        val url = field(1, "rtsp://192.168.1.10:554/path", uriType)
+        val url = field(1, "IP:พอร์ต ONVIF หรือ rtsp://...", uriType)
         val user = field(2, "ชื่อผู้ใช้ (ถ้ามี)", uriType)
         val password = field(3, "รหัสผ่าน (ถ้ามี)",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val saved = getPreferences(MODE_PRIVATE)
+        url.setText(saved.getString("address", ""))
+        user.setText(saved.getString("user", ""))
+        fun play(uri: Uri) =
+            startActivity(Intent(this, PlayerActivity::class.java).setData(uri))
+
         button("ดูภาพสด") {
-            val uri = Uri.parse(url.text.toString().trim())
-            val authority = uri.encodedAuthority
-            if (uri.scheme != "rtsp" || authority.isNullOrEmpty()) {
-                Toast.makeText(this, "URL ต้องขึ้นต้นด้วย rtsp://", Toast.LENGTH_SHORT).show()
-            } else {
-                val name = user.text.toString()
-                val full = if (name.isEmpty()) uri else uri.buildUpon().encodedAuthority(
-                    Uri.encode(name) + ":" + Uri.encode(password.text.toString()) +
+            val input = url.text.toString().trim()
+            val name = user.text.toString().trim()
+            val secret = password.text.toString()
+            saved.edit().putString("address", input).putString("user", name).apply()
+            if (input.startsWith("rtsp://")) {
+                val uri = Uri.parse(input)
+                val authority = uri.encodedAuthority.orEmpty()
+                play(if (name.isEmpty()) uri else uri.buildUpon().encodedAuthority(
+                    Uri.encode(name) + ":" + Uri.encode(secret) +
                         "@" + authority.substringAfterLast('@')
-                ).build()
-                startActivity(Intent(this, PlayerActivity::class.java).setData(full))
+                ).build())
+            } else {
+                val wifi = connectivity().wifiNetwork()
+                if (input.isEmpty() || wifi == null) {
+                    toast("กรอก IP:พอร์ต และเชื่อมต่อ Wi-Fi")
+                } else {
+                    toast("กำลังเชื่อมต่อกล้อง…")
+                    lifecycleScope.launch {
+                        try {
+                            play(withContext(Dispatchers.IO) {
+                                Onvif(wifi, input, name, secret).streamUri()
+                            })
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            toast("เชื่อมต่อไม่ได้: ${e.message}")
+                        }
+                    }
+                }
             }
         }
         val scan = button("") { model.toggle() }
