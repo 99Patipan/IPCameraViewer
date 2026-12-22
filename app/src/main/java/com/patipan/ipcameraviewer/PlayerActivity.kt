@@ -1,11 +1,18 @@
 package com.patipan.ipcameraviewer
 
+import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
+import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -16,6 +23,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private var vlc: LibVLC? = null
     private var player: MediaPlayer? = null
+    private var fill = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,14 +33,47 @@ class PlayerActivity : AppCompatActivity() {
             setTextColor(0xFFFFFFFF.toInt())
             setTextIsSelectable(true)
         }
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        info.setPadding(dp(32), dp(24), dp(32), dp(8))
+        val page = FrameLayout(this).apply {
             setBackgroundColor(0xFF000000.toInt())
-            addView(info)
-            addView(video, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(video, FrameLayout.LayoutParams(-1, -1))
+            addView(info, FrameLayout.LayoutParams(-1, -2))
+            // Tap to switch between filling the screen (cropped) and the whole picture.
+            setOnClickListener {
+                fill = !fill
+                applyScale()
+                Toast.makeText(context, if (fill) "เต็มจอ" else "ภาพครบทั้งเฟรม",
+                    Toast.LENGTH_SHORT).show()
+            }
         }
-        page.padForSystemBars(dp(8))
         setContentView(page)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideSystemBars()
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    private fun applyScale() {
+        player?.videoScale = if (fill) MediaPlayer.ScaleType.SURFACE_FIT_SCREEN
+        else MediaPlayer.ScaleType.SURFACE_BEST_FIT
     }
 
     override fun onStart() {
@@ -57,9 +98,11 @@ class PlayerActivity : AppCompatActivity() {
         vlc = engine
         player = current
         current.attachViews(video, null, false, false)
+        applyScale()
 
         var index = 0
         fun open() {
+            info.visibility = View.VISIBLE
             info.text = "กำลังเชื่อมต่อ (${index + 1}/${urls.size})\n${urls[index]}"
             val media = Media(engine, urls[index])
             media.addOption(":network-caching=600")
@@ -74,7 +117,13 @@ class PlayerActivity : AppCompatActivity() {
         current.setEventListener { event ->
             when (event.type) {
                 MediaPlayer.Event.Vout ->
-                    if (event.voutCount > 0) info.text = "กำลังเล่น\n${urls[index]}"
+                    if (event.voutCount > 0) {
+                        info.visibility = View.GONE
+                        applyScale()
+                        // Prefill the address that worked next time (no password in it).
+                        getSharedPreferences("MainActivity", MODE_PRIVATE).edit()
+                            .putString("address", urls[index].toString()).apply()
+                    }
                 MediaPlayer.Event.EncounteredError, MediaPlayer.Event.EndReached -> video.post {
                     if (player !== current) return@post
                     if (index < urls.lastIndex) {
@@ -82,6 +131,7 @@ class PlayerActivity : AppCompatActivity() {
                         current.stop()
                         open()
                     } else {
+                        info.visibility = View.VISIBLE
                         info.text = "เล่นไม่ได้ทุก URL ตรวจรหัสผ่านและ path\n" +
                             urls.joinToString("\n")
                     }
