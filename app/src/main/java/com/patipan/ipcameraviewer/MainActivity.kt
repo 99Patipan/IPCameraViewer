@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
         val saved = getPreferences(MODE_PRIVATE)
         url.setText(saved.getString("address", ""))
         user.setText(saved.getString("user", ""))
+        // A missing or unreadable saved password just leaves the field empty.
+        runCatching { saved.getString("secret", null)?.let { password.setText(SecretBox.open(it)) } }
         fun play(uri: Uri) =
             startActivity(Intent(this, PlayerActivity::class.java).setData(uri))
 
@@ -67,6 +69,8 @@ class MainActivity : AppCompatActivity() {
             val name = user.text.toString().trim()
             val secret = password.text.toString()
             saved.edit().putString("address", input).putString("user", name).apply()
+            runCatching { saved.edit().putString("secret", SecretBox.seal(secret)).apply() }
+                .onFailure { toast("บันทึกรหัสผ่านไม่ได้") }
             if (input.startsWith("rtsp://")) {
                 val uri = Uri.parse(input)
                 val authority = uri.encodedAuthority.orEmpty()
@@ -93,6 +97,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+        button("ลบข้อมูลกล้องที่บันทึก") {
+            saved.edit().clear().apply()
+            listOf(url, user, password).forEach { it.setText("") }
+            toast("ลบแล้ว")
         }
         val scan = button("") { model.toggle() }
         val status = label("", 15f)
